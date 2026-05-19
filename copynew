@@ -118,9 +118,62 @@ while(<FILEIN>)
 }
 close(FILEIN);
 
+my $TotalSize = 0;
+
+if (! -f $TargetFile)
+{
+	print "TargetFile file $TargetFile does not exist...\n";
+	exit 1;
+}
+my $NumExisting = 0;
+open(my $fh, '<', $TargetFile)
+  or die "Could not open file '$TargetFile' $!";
+
+while (my $row = <$fh>)
+{
+	chomp $row;
+	if ($SpaceAvailable == 0)
+	{
+		$SpaceAvailable = $row;
+		next;
+	}
+	$ExistingFiles{$row} = 1;
+	$NumExisting++;
+}
+close ($fh);
+
 sub UploadFiles
 {
-	print "in upload\n";
+	open(my $fh, '<', $CSVFile)
+		or die "Could not open file '$CSVFile' $!";
+	while(<$fh>)
+	{
+		chop();
+		(my $wantit, my $filename, my $size) = split(/\,/, $_);
+		#print "$wantit\n";
+		if ($wantit eq "I")
+		{
+			# ignore this line
+			next;
+		}
+		# xxx
+		if (exists($ExistingFiles{$filename}))
+		{
+			# file already exists there
+			#print "file exists $filename\n";
+			next;
+		}
+		$TotalSize += $size;
+		if ($TotalSize >= $SpaceAvailable)
+		{
+			print "No more space - exiting\n";
+			last;
+		}
+
+		# Do the copying
+		system("scp -B \"$filename\" $TargetUser\@$TargetServer:$TargetDirectory");
+	}
+	close($fh);
 }
 
 my $num_args = $#ARGV + 1;
@@ -157,28 +210,6 @@ if ($num_args != 0)
                 exit 0;
         }
 }
-
-if (! -f $TargetFile)
-{
-	print "TargetFile file $TargetFile does not exist...\n";
-	exit 1;
-}
-my $NumExisting = 0;
-open(my $fh, '<', $TargetFile)
-  or die "Could not open file '$TargetFile' $!";
-
-while (my $row = <$fh>)
-{
-	chomp $row;
-	if ($SpaceAvailable == 0)
-	{
-		$SpaceAvailable = $row;
-		next;
-	}
-	$ExistingFiles{$row} = 1;
-	$NumExisting++;
-}
-close ($fh);
 
 print "Available space: $SpaceAvailable\n";
 print "Existing files: $NumExisting\n";
