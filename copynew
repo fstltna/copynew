@@ -5,19 +5,16 @@ use warnings;
 use Time::Piece;
 use Data::Dump;
 
-my $InputFile = "/tmp/files";
-my $FindCommand = "find -L . -print > $InputFile";
-my %FileList = ();
+my $TempFile = "/tmp/files";
+my $FindCommand = "find -L . -print > $TempFile";
 my %ExistingFiles = ();
 
 my $NumFiles = 0;
 my $VERSION = "1.0.0";
 my $rcfilename = "$ENV{HOME}/.copynewrc";
-my $ServerName = "";
 my $EDITOR = "vi";
 my $DEBUGMODE = "";
 my $SpaceAvailable = 0;	# The space on the target system
-my $InitLocal = 0;
 
 # config variables
 my $TargetFile = "";
@@ -121,6 +118,11 @@ while(<FILEIN>)
 }
 close(FILEIN);
 
+sub UploadFiles
+{
+	print "in upload\n";
+}
+
 my $num_args = $#ARGV + 1;
 if ($num_args != 0)
 {
@@ -131,7 +133,7 @@ if ($num_args != 0)
         }
         elsif (($ARGV[0] eq "help") || ($num_args > 1))
         {
-                print "Usage: copynew [prefs|initlocal|help|debug]\n";
+                print "Usage: copynew [prefs|upload|choose|help|debug]\n";
                 exit 0;
         }
         elsif ($ARGV[0] eq "debug")
@@ -139,14 +141,19 @@ if ($num_args != 0)
                 $DEBUGMODE = "debug";
                 DebugPrint("DEBUGTMODE = $DEBUGMODE\n");
         }
-        elsif ($ARGV[0] eq "initlocal")
+        elsif ($ARGV[0] eq "choose")
         {
-                $InitLocal = 1;;
-                DebugPrint("DEBUGTMODE = $DEBUGMODE\n");
+                system("$EDITOR $CSVFile");
+                exit 0;
+        }
+        elsif ($ARGV[0] eq "upload")
+        {
+		UploadFiles();
+                exit 0;
         }
 	else
         {
-                print "Usage: copynew [prefs|initlocal|help|debug]\n";
+                print "Usage: copynew [prefs|upload|choose|help|debug]\n";
                 exit 0;
         }
 }
@@ -180,62 +187,8 @@ print "Scanning for files: ";
 chdir($SourceDirectory);
 system("$FindCommand");
 
-open($fh, '<', $InputFile)
-  or die "Could not open file '$InputFile' $!";
- 
-while (my $row = <$fh>)
-{
-	chomp $row;
-	my $shortname = substr($row, 0, 3);
-	if (($row eq ".")||($row eq "..")||($row eq "./Desktop Folder")||($shortname eq "./_"))
-	{
-		DebugPrint("Skipping $row\n");
-		next;
-	}
-	elsif (-d $row)
-	{
-		DebugPrint("$row was a directory\n");
-		next;
-	}
-	elsif ((index($row, "rsrc") != -1)||(index($row, 'index.html') != -1))
-	{
-		DebugPrint("submatch $row\n");
-		next;
-	}
-        elsif (substr($row, -15) eq "LatestFiles.txt")
-        {
-                DebugPrint("$row was a blocked file\n");
-                next;
-        }
-        elsif (substr($row, -19) eq "LatestFilesUnix.txt")
-        {
-                DebugPrint("$row was a blocked file\n");
-                next;
-        }
-        elsif (substr($row, -16) eq "LatestFiles.html")
-        {
-                DebugPrint("$row was a blocked file\n");
-                next;
-        }
-
-	$row = substr($row, 2);
-	# print "new $row\n";
-	my ($dev,$ino,$mode,$nlink,$uid,$gid,$rdev,$size,
-		$atime,$mtime,$ctime,$blksize,$blocks)
-		= stat($row);
-	if (! defined($mtime))
-        {
-		print "File is '$row'\n";
-		exit 0;
-        }
-	$size = fmt2($size);
-	$NumFiles += 1;
-
-}
-
 print "Done\nProcessing Files: ";
 
-close ($fh);
 sub fmt2 {
    my ($bytes) = @_;
    my @units = qw ( B KB MB GB TB );
@@ -261,10 +214,10 @@ sub fmtsize
         return ( sort { length $a <=> length $b } @variations ) [0];
 }
 
-my $HumanDate = localtime()->strftime('%F %T'); # adjust format to tasprint $fh "Last Scan: $HumanDate\n"
-
-open(my $filelist, '<', $InputFile)
-  or die "Could not open file '$InputFile' $!";
+open(my $csvout, '>', $CSVFile)
+  or die "Could not create file '$CSVFile' $!";
+open(my $filelist, '<', $TempFile)
+  or die "Could not open file '$TempFile' $!";
 while(my $CurFile = <$filelist>)
 {
 	chomp($CurFile);
@@ -273,25 +226,9 @@ while(my $CurFile = <$filelist>)
 		next;
 	}
 	$CurFile = substr($CurFile, 2);
-	# print "File is '$CurFile'\n";
-	#	my $HumanDate = localtime(my $name)->strftime('%F %T'); # adjust format to taste
+	# print "File is '$CurFile'\n"; # ZZZ
 	if (($CurFile eq ".")||($CurFile eq "..")||($CurFile eq "./Desktop Folder")||(substr($CurFile, 0, 1) eq "_"))
         {
-                next;
-        }
-        elsif (substr($CurFile, -15) eq "LatestFiles.txt")
-        {
-                DebugPrint("$CurFile was a blocked file\n");
-                next;
-        }
-        elsif (substr($CurFile, -16) eq "LatestFiles.html")
-        {
-                DebugPrint("$CurFile was a blocked file\n");
-                next;
-        }
-        elsif (substr($CurFile, -19) eq "LatestFilesUnix.txt")
-        {
-                DebugPrint("$CurFile was a blocked file\n");
                 next;
         }
         elsif (-d $CurFile)
@@ -299,15 +236,6 @@ while(my $CurFile = <$filelist>)
                 DebugPrint("$CurFile was a directory\n");
                 next;
         }
-        elsif (index($CurFile, "rsrc") != -1)
-        {
-                DebugPrint("Saw rsrc in '$CurFile'\n");
-                next;
-        }
-	elsif (index($CurFile, 'index.html') != -1)
-	{
-		next;
-	}
 	elsif ($CurFile eq "")
 	{
 		next;
@@ -316,11 +244,15 @@ while(my $CurFile = <$filelist>)
 	my ($dev,$ino,$mode,$nlink,$uid,$gid,$rdev,$size,
 		$atime,$mtime,$ctime,$blksize,$blocks)
 		= stat($CurFile);
-	$HumanDate = localtime($CurFile)->strftime('%F %T'); # adjust format to taste
-	$mtime = localtime($mtime);
-	$size = fmt2($size);
+	my $humansize = fmt2($size);
+	$size /= 1024;
+	$size /= 1000;
+	$size = int($size);
+	#print "Curfile $CurFile $size $humansize\n";
+	print $csvout "I,$CurFile,$size\n";
 }
 close($filelist);
+close($csvout);
 print "Done\n";
 
 exit 0;
