@@ -1,0 +1,326 @@
+#!/usr/bin/perl
+use strict;
+use warnings;
+
+use Time::Piece;
+use Data::Dump;
+
+my $InputFile = "/tmp/files";
+my $FindCommand = "find -L . -print > $InputFile";
+my %FileList = ();
+my %ExistingFiles = ();
+
+my $NumFiles = 0;
+my $VERSION = "1.0.0";
+my $rcfilename = "$ENV{HOME}/.copynewrc";
+my $ServerName = "";
+my $EDITOR = "vi";
+my $DEBUGMODE = "";
+my $SpaceAvailable = 0;	# The space on the target system
+my $InitLocal = 0;
+
+# config variables
+my $TargetFile = "";
+my $TargetServer = "";
+my $TargetUser = "";
+my $TargetDirectory = "";
+my $CSVFile = "";
+my $SourceDirectory = "";
+
+
+# See if the EDITOR env var is set, use it if so
+if ($ENV{'EDITOR'})
+{
+        $EDITOR = $ENV{'EDITOR'};
+}
+
+sub DebugPrint
+{
+	if ($DEBUGMODE eq "debug")
+	{
+		print $_;
+	}
+}
+
+print  "copynew app by MarisaG v$VERSION\n";
+print  "===================================================\n";
+
+my $defaultfile = <<'END_TEMPLATE';
+# file that lists the files on the target system and the available free space
+targetfiles.txt
+# Put target system DNS name (foo.com etc)
+somename.com
+# Target username
+someuser
+# Target directory
+/var/www/html/jdownloads/PSP
+# CSV file that lists the files on the source
+sourcecsv.csv
+# Source directory
+/media/marisag/Biggie2/ROMs/Sony_PSP
+# Get more apps like this at https://marisa-apps.retro-os.live
+END_TEMPLATE
+
+if (! -f $rcfilename)
+{
+	print "Settings file $rcfilename not found, creating it...\n";
+	open(FILEOUT, '>', $rcfilename) or die $!;
+        print FILEOUT "$defaultfile";
+	close(FILEOUT);
+	system("$EDITOR $rcfilename");
+	print "Prefs created, rerun this script again\n";
+	exit(0);
+}
+
+open(FILEIN, '<', $rcfilename) or die $!;
+my $LastLine = 0;
+while(<FILEIN>)
+{
+	if ((substr($_, 0, 1) eq "#") || ($_ eq ""))
+	{
+		# skip over comments
+		next;
+	}
+	chop();
+	if ($LastLine == 0)
+	{
+		$TargetFile = $_;
+		$LastLine++;
+		DebugPrint("saw targetfile '$TargetFile'\n");
+	}
+	elsif ($LastLine == 1)
+	{
+		$TargetServer = $_;
+		$LastLine++;
+		DebugPrint("saw targetserver '$TargetServer'\n");
+	}
+	elsif ($LastLine == 2)
+	{
+		$TargetUser = $_;
+		$LastLine++;
+		DebugPrint("saw target user '$TargetUser'\n");
+	}
+	elsif ($LastLine == 3)
+	{
+		$TargetDirectory = $_;
+		$LastLine++;
+		DebugPrint("saw target directory '$TargetDirectory'\n");
+	}
+	elsif ($LastLine == 4)
+	{
+		$CSVFile = $_;
+		$LastLine++;
+		DebugPrint("saw CSV file '$CSVFile'\n");
+	}
+	elsif ($LastLine == 5)
+	{
+		$SourceDirectory = $_;
+		$LastLine++;
+		DebugPrint("saw source directory '$SourceDirectory'\n");
+	}
+}
+close(FILEIN);
+
+my $num_args = $#ARGV + 1;
+if ($num_args != 0)
+{
+        if ($ARGV[0] eq "prefs")
+        {
+                system("$EDITOR $rcfilename");
+                exit 0;
+        }
+        elsif (($ARGV[0] eq "help") || ($num_args > 1))
+        {
+                print "Usage: copynew [prefs|initlocal|help|debug]\n";
+                exit 0;
+        }
+        elsif ($ARGV[0] eq "debug")
+        {
+                $DEBUGMODE = "debug";
+                DebugPrint("DEBUGTMODE = $DEBUGMODE\n");
+        }
+        elsif ($ARGV[0] eq "initlocal")
+        {
+                $InitLocal = 1;;
+                DebugPrint("DEBUGTMODE = $DEBUGMODE\n");
+        }
+	else
+        {
+                print "Usage: copynew [prefs|initlocal|help|debug]\n";
+                exit 0;
+        }
+}
+
+if (! -f $TargetFile)
+{
+	print "TargetFile file $TargetFile does not exist...\n";
+	exit 1;
+}
+my $NumExisting = 0;
+open(my $fh, '<', $TargetFile)
+  or die "Could not open file '$TargetFile' $!";
+
+while (my $row = <$fh>)
+{
+	chomp $row;
+	if ($SpaceAvailable == 0)
+	{
+		$SpaceAvailable = $row;
+		next;
+	}
+	$ExistingFiles{$row} = 1;
+	$NumExisting++;
+}
+close ($fh);
+
+print "Available space: $SpaceAvailable\n";
+print "Existing files: $NumExisting\n";
+
+print "Scanning for files: ";
+chdir($SourceDirectory);
+system("$FindCommand");
+
+open($fh, '<', $InputFile)
+  or die "Could not open file '$InputFile' $!";
+ 
+while (my $row = <$fh>)
+{
+	chomp $row;
+	my $shortname = substr($row, 0, 3);
+	if (($row eq ".")||($row eq "..")||($row eq "./Desktop Folder")||($shortname eq "./_"))
+	{
+		DebugPrint("Skipping $row\n");
+		next;
+	}
+	elsif (-d $row)
+	{
+		DebugPrint("$row was a directory\n");
+		next;
+	}
+	elsif ((index($row, "rsrc") != -1)||(index($row, 'index.html') != -1))
+	{
+		DebugPrint("submatch $row\n");
+		next;
+	}
+        elsif (substr($row, -15) eq "LatestFiles.txt")
+        {
+                DebugPrint("$row was a blocked file\n");
+                next;
+        }
+        elsif (substr($row, -19) eq "LatestFilesUnix.txt")
+        {
+                DebugPrint("$row was a blocked file\n");
+                next;
+        }
+        elsif (substr($row, -16) eq "LatestFiles.html")
+        {
+                DebugPrint("$row was a blocked file\n");
+                next;
+        }
+
+	$row = substr($row, 2);
+	# print "new $row\n";
+	my ($dev,$ino,$mode,$nlink,$uid,$gid,$rdev,$size,
+		$atime,$mtime,$ctime,$blksize,$blocks)
+		= stat($row);
+	if (! defined($mtime))
+        {
+		print "File is '$row'\n";
+		exit 0;
+        }
+	$size = fmt2($size);
+	$NumFiles += 1;
+
+}
+
+print "Done\nProcessing Files: ";
+
+close ($fh);
+sub fmt2 {
+   my ($bytes) = @_;
+   my @units = qw ( B KB MB GB TB );
+   #divide by 1024 whilst above
+   while ( $bytes > 1024 ) {
+      shift(@units); #drop one of the units prefixes until one 'fits'. 
+      $bytes /= 1024;
+   }
+   return sprintf( '%.3g%s', $bytes, $units[0] );
+}
+sub fmtsize
+{
+        my $bytes = shift;
+
+        my @variations = map { sprintf '%.3g%s', $bytes/1024 ** $_->[1], $_->[0] }
+            [ " bytes" => 0 ],
+            [ KB => 1 ],
+            [ MB => 2 ],
+            [ GB => 3 ];
+
+        dd \@variations;
+
+        return ( sort { length $a <=> length $b } @variations ) [0];
+}
+
+my $HumanDate = localtime()->strftime('%F %T'); # adjust format to tasprint $fh "Last Scan: $HumanDate\n"
+
+open(my $filelist, '<', $InputFile)
+  or die "Could not open file '$InputFile' $!";
+while(my $CurFile = <$filelist>)
+{
+	chomp($CurFile);
+	if (length($CurFile) <= 2)
+	{
+		next;
+	}
+	$CurFile = substr($CurFile, 2);
+	# print "File is '$CurFile'\n";
+	#	my $HumanDate = localtime(my $name)->strftime('%F %T'); # adjust format to taste
+	if (($CurFile eq ".")||($CurFile eq "..")||($CurFile eq "./Desktop Folder")||(substr($CurFile, 0, 1) eq "_"))
+        {
+                next;
+        }
+        elsif (substr($CurFile, -15) eq "LatestFiles.txt")
+        {
+                DebugPrint("$CurFile was a blocked file\n");
+                next;
+        }
+        elsif (substr($CurFile, -16) eq "LatestFiles.html")
+        {
+                DebugPrint("$CurFile was a blocked file\n");
+                next;
+        }
+        elsif (substr($CurFile, -19) eq "LatestFilesUnix.txt")
+        {
+                DebugPrint("$CurFile was a blocked file\n");
+                next;
+        }
+        elsif (-d $CurFile)
+        {
+                DebugPrint("$CurFile was a directory\n");
+                next;
+        }
+        elsif (index($CurFile, "rsrc") != -1)
+        {
+                DebugPrint("Saw rsrc in '$CurFile'\n");
+                next;
+        }
+	elsif (index($CurFile, 'index.html') != -1)
+	{
+		next;
+	}
+	elsif ($CurFile eq "")
+	{
+		next;
+	}
+
+	my ($dev,$ino,$mode,$nlink,$uid,$gid,$rdev,$size,
+		$atime,$mtime,$ctime,$blksize,$blocks)
+		= stat($CurFile);
+	$HumanDate = localtime($CurFile)->strftime('%F %T'); # adjust format to taste
+	$mtime = localtime($mtime);
+	$size = fmt2($size);
+}
+close($filelist);
+print "Done\n";
+
+exit 0;
