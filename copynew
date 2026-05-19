@@ -144,6 +144,7 @@ close ($fh);
 
 sub UploadFiles
 {
+	chdir($SourceDirectory);
 	open(my $fh, '<', $CSVFile)
 		or die "Could not open file '$CSVFile' $!";
 	while(<$fh>)
@@ -156,7 +157,6 @@ sub UploadFiles
 			# ignore this line
 			next;
 		}
-		# xxx
 		if (exists($ExistingFiles{$filename}))
 		{
 			# file already exists there
@@ -164,6 +164,7 @@ sub UploadFiles
 			next;
 		}
 		$TotalSize += $size;
+		#print "total size $TotalSize\n";
 		if ($TotalSize >= $SpaceAvailable)
 		{
 			print "No more space - exiting\n";
@@ -171,7 +172,7 @@ sub UploadFiles
 		}
 
 		# Do the copying
-		system("scp -B \"$filename\" $TargetUser\@$TargetServer:$TargetDirectory");
+		system("scp '$filename' $TargetUser\@$TargetServer:$TargetDirectory");
 	}
 	close($fh);
 }
